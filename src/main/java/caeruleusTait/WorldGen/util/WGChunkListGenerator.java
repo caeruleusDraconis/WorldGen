@@ -33,9 +33,9 @@ public final class WGChunkListGenerator {
      * @return The amount of threads that can be used for the giiven configuration
      */
     public static int maxPossibleThreads(int rowHeight, ChunkPos start, ChunkPos end, int maxThreads) {
-        int height = end.z - start.z + 1;
+        int height = end.z() - start.z() + 1;
         int multiplier = 1;
-        int width = end.x - start.x + 1;
+        int width = end.x() - start.x() + 1;
         int taskRowCount = Mth.ceil((double) height / (24 + rowHeight));
 
         if((taskRowCount < maxThreads / 2) && (width > (24 + 2*rowHeight))) {
@@ -57,8 +57,8 @@ public final class WGChunkListGenerator {
      * @return A list of fully assembled chunk work units to generate the given rectangle
      */
     public static List<WGChunkWorkUnit> generateChunkWorkList(WGChunkGenWorkHost workHost, int rowHeight, int maxThreads, ChunkPos start, ChunkPos end, Predicate<? super ChunkPos> chunkPosFilter) {
-        int height = end.z - start.z + 1;
-        int width = end.x - start.x + 1;
+        int height = end.z() - start.z() + 1;
+        int width = end.x() - start.x() + 1;
 
         int gap = Mth.ceil((double) 24 / rowHeight) + 1;
         int rowCount = Mth.ceil((double) height / rowHeight);
@@ -75,10 +75,10 @@ public final class WGChunkListGenerator {
             if(width == height && width % 2 == 1) {
                 // If we have a square with an odd diameter, use the snail method because it looks fancy
                 int radius = width/2;
-                result.add(new WGChunkWorkUnit(workHost, snailTraversal(new ChunkPos(start.x + radius, start.z + radius), radius).stream().filter(chunkPosFilter).toList()));
+                result.add(new WGChunkWorkUnit(workHost, snailTraversal(new ChunkPos(start.x() + radius, start.z() + radius), radius).stream().filter(chunkPosFilter).toList()));
             } else {
                 // Otherwise, feed it all to the snake
-                result.add(new WGChunkWorkUnit(workHost, snakeTraversal(start.x, end.x, start.z, end.z, TraversalDirection.RIGHT).stream().filter(chunkPosFilter).toList()));
+                result.add(new WGChunkWorkUnit(workHost, snakeTraversal(start.x(), end.x(), start.z(), end.z(), TraversalDirection.RIGHT).stream().filter(chunkPosFilter).toList()));
             }
 
             return result;
@@ -115,7 +115,7 @@ public final class WGChunkListGenerator {
         // Add the stripes between columns to finish everything off
         if(multiColumn) {
             int xStride = (width - (colCount-1)*24) / colCount;
-            int xBegin = start.x + xStride + 1;
+            int xBegin = start.x() + xStride + 1;
 
             // Let's go through each filler column
             for(int col = 0; col < colCount-1; ++col) {
@@ -138,7 +138,7 @@ public final class WGChunkListGenerator {
                 // Put it into our row format as well
                 Map<Integer, List<WGChunkWorkUnit>> stripeMapped = createMappedWorkUnits(
                         workHost,
-                        new ChunkPos(xBegin, start.z), new ChunkPos(xBegin + 22, end.z),
+                        new ChunkPos(xBegin, start.z()), new ChunkPos(xBegin + 22, end.z()),
                         taskRowCount, 1,
                         gap, rowHeight,
                         chunkPosFilter);
@@ -220,14 +220,14 @@ public final class WGChunkListGenerator {
                                                                     Predicate<? super ChunkPos> chunkPosFilter) {
         Map<Integer, List<WGChunkWorkUnit>> mappedUnits = new Int2ObjectOpenHashMap<>(taskRowCount*taskColCount);
 
-        int xStride = end.x - start.x;
+        int xStride = end.x() - start.x();
 
         if(taskColCount > 1) {
             // Calculate how far we need to walk each time to get to the start of a new column
             xStride = (xStride - (taskColCount-1)*24) / taskColCount;
         }
 
-        int zStartPos = start.z;
+        int zStartPos = start.z();
 
 
         // The entire chunk rectangle is split into task blocks that need 24 chunks of distance to the next task block
@@ -235,18 +235,18 @@ public final class WGChunkListGenerator {
         // A task block consists of 1 row of rowHeight + the rows for processing the 24 chunks to the next task block.
         for(int taskRow = 0; taskRow < taskRowCount; ++taskRow) {
             for (int stage = 0; stage < rowsPerTask; ++stage) {
-                if (zStartPos > end.z) {
+                if (zStartPos > end.z()) {
                     break;
                 }
 
                 int taskID = taskRow * taskColCount;
-                int xStartPos = start.x;
+                int xStartPos = start.x();
 
                 TraversalDirection currentDirection = TraversalDirection.RIGHT;
 
                 // For each column, generate the snake
                 for(int col = 0; col < taskColCount; ++col) {
-                    if(xStartPos > end.x)
+                    if(xStartPos > end.x())
                         break;
 
                     // Get a snake to fill the current row
@@ -254,9 +254,9 @@ public final class WGChunkListGenerator {
                             new WGChunkWorkUnit(workHost,
                                     snakeTraversal(
                                             xStartPos,
-                                            Math.min(end.x, xStartPos + xStride),
+                                            Math.min(end.x(), xStartPos + xStride),
                                             zStartPos,
-                                            Math.min(end.z, zStartPos + rowHeight - 1),
+                                            Math.min(end.z(), zStartPos + rowHeight - 1),
                                             currentDirection
                                     ).stream().filter(chunkPosFilter).toList()
                             );
@@ -373,19 +373,19 @@ public final class WGChunkListGenerator {
             int z = -(distance - 1);
 
             for (; z < distance; ++z) {
-                chunks.add(new ChunkPos(center.x + x, center.z + z));
+                chunks.add(new ChunkPos(center.x() + x, center.z() + z));
             }
 
             for (; x > -distance; --x) {
-                chunks.add(new ChunkPos(center.x + x, center.z + z));
+                chunks.add(new ChunkPos(center.x() + x, center.z() + z));
             }
 
             for (; z > -distance; --z) {
-                chunks.add(new ChunkPos(center.x + x, center.z + z));
+                chunks.add(new ChunkPos(center.x() + x, center.z() + z));
             }
 
             for (; x <= distance; ++x) {
-                chunks.add(new ChunkPos(center.x + x, center.z + z));
+                chunks.add(new ChunkPos(center.x() + x, center.z() + z));
             }
         }
 

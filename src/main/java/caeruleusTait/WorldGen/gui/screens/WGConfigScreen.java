@@ -8,25 +8,26 @@ import caeruleusTait.WorldGen.config.PregenSizeMode;
 import caeruleusTait.WorldGen.config.WGConfigState;
 import caeruleusTait.WorldGen.gui.GUIFactory;
 import caeruleusTait.WorldGen.gui.MultiSelectScreen;
+import caeruleusTait.WorldGen.gui.widgets.WGEditBox;
 import caeruleusTait.WorldGen.gui.widgets.WGLabel;
 import caeruleusTait.WorldGen.util.Utils;
 import caeruleusTait.WorldGen.worker.WGChunkGenWorkHost;
 import caeruleusTait.WorldGen.worker.WGMain;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ImageButton;
+import net.minecraft.client.gui.screens.AlertScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.RegistryLayer;
+import net.minecraft.resources.Identifier;
+import net.minecraft.client.gui.components.WidgetSprites;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -43,7 +44,7 @@ public class WGConfigScreen extends Screen {
     private Button btnDimension;
 
     // WGLabel lCachedChunks;
-    // private EditBox boxCachedChunks;
+    // private WGEditBox boxCachedChunks;
 
     WGLabel lWarning;
 
@@ -62,7 +63,10 @@ public class WGConfigScreen extends Screen {
     private static final Component textCachedChunks = Component.translatable("world-gen.main.cachedChunks");
     private static final Component textWarning = Component.translatable("world-gen.advanced.danger.enabled");
 
-    private static final ResourceLocation ACCESSIBILITY_TEXTURE = new ResourceLocation("textures/gui/accessibility.png");
+    private static final WidgetSprites PLAYER_PICKER_SPRITES = new WidgetSprites(
+            Identifier.withDefaultNamespace("icon/accessibility"),
+            Identifier.withDefaultNamespace("icon/accessibility")
+    );
 
 
     // Regex to filter correct inputs
@@ -82,36 +86,36 @@ public class WGConfigScreen extends Screen {
      * Settings for {@link PregenSizeMode#SQUARE} and {@link PregenSizeMode#CIRCLE}
      */
     private WGLabel lRadius;
-    private EditBox boxRadius;
+    private WGEditBox boxRadius;
 
     /**
      * Settings for {@link PregenSizeMode#SQUARE}, {@link PregenSizeMode#CIRCLE}, and {@link PregenSizeMode#RECTANGLE}
      */
     private WGLabel lCenterX;
-    private EditBox boxCenterX;
+    private WGEditBox boxCenterX;
     private WGLabel lCenterZ;
-    private EditBox boxCenterZ;
+    private WGEditBox boxCenterZ;
     private ImageButton btnCenterPicker;
 
     /**
      * Settings for {@link PregenSizeMode#RECTANGLE}
      */
     private WGLabel lHSize;
-    private EditBox boxHSize;
+    private WGEditBox boxHSize;
     private WGLabel lVSize;
-    private EditBox boxVSize;
+    private WGEditBox boxVSize;
 
     /**
      * Settings for {@link PregenSizeMode#COORDINATES}
      */
     private WGLabel lXMin;
-    private EditBox boxXMin;
+    private WGEditBox boxXMin;
     private WGLabel lXMax;
-    private EditBox boxXMax;
+    private WGEditBox boxXMax;
     private WGLabel lZMin;
-    private EditBox boxZMin;
+    private WGEditBox boxZMin;
     private WGLabel lZMax;
-    private EditBox boxZMax;
+    private WGEditBox boxZMax;
 
     /**
      * The main worker
@@ -135,7 +139,16 @@ public class WGConfigScreen extends Screen {
             try {
                 wgMain = new WGMain(minecraft, levelID);
             } catch (Exception e) {
-                throw new RuntimeException(e);
+                WorldGen.LOGGER.error("Failed to load world {}", levelID, e);
+                final Component message = e instanceof WGMain.WGWorldNeedsUpgradeException
+                        ? Component.translatable("world-gen.error.upgrade-required")
+                        : Component.literal(String.valueOf(e.getMessage()));
+                minecraft.gui.setScreen(new AlertScreen(
+                        () -> minecraft.gui.setScreen(lastScreen),
+                        Component.translatable("world-gen.error.title"),
+                        message
+                ));
+                return;
             }
         }
 
@@ -144,33 +157,32 @@ public class WGConfigScreen extends Screen {
 
 
         final CycleButton.Builder<PregenSizeMode> cycleButtonBuilder =
-                CycleButton.builder((PregenSizeMode value) -> Component.literal(value.name()))
-                        .withValues(PregenSizeMode.SQUARE, PregenSizeMode.CIRCLE, PregenSizeMode.RECTANGLE, PregenSizeMode.COORDINATES)
-                        .withInitialValue(cfg.pregenMode);
+                CycleButton.builder((PregenSizeMode value) -> Component.literal(value.name()), cfg.pregenMode)
+                        .withValues(PregenSizeMode.SQUARE, PregenSizeMode.CIRCLE, PregenSizeMode.RECTANGLE, PregenSizeMode.COORDINATES);
 
 
 
-        btnDimension = gf.button(gf.pushFromTop(), Component.translatable("world-gen.main.dimension", cfg.dimension.location().toString()), this::openDimensionSelector);
+        btnDimension = gf.button(gf.pushFromTop(), Component.translatable("world-gen.main.dimension", cfg.dimension.identifier().toString()), this::openDimensionSelector);
         Button btnStart = gf.button(gf.peekFromBottom(), Component.translatable("world-gen.main.start"), this::startGen, 0, 2);
         Button btnCancel = gf.button(gf.pushFromBottom(), Component.translatable("world-gen.main.cancel"), this::onClose, 1, 2);
         Button btnAdvanced = gf.button(gf.pushFromBottom(), Component.translatable("world-gen.main.advanced"), this::onAdvanced);
-        lWarning = gf.label(gf.pushFromBottom(), font, 0xFF9900, WGLabel.TextAlignment.CENTER, textWarning);
+        lWarning = gf.label(gf.pushFromBottom(), font, 0xFFFF9900, WGLabel.TextAlignment.CENTER, textWarning);
         CycleButton<PregenSizeMode> btnSizeMode = gf.cycleButton(gf.pushFromTop(), Component.translatable("world-gen.main.size-mode"), cycleButtonBuilder, this::pregenModeChanged);
 
         int vposI1 = gf.pushFromTop();
         int vposI2 = gf.pushFromTop();
 
         // The options CIRCLE and SQUARE have 1 parameter
-        lRadius   = gf.label(vposI1, this.font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textRadius, 0, 2);
+        lRadius   = gf.label(vposI1, this.font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textRadius, 0, 2);
         boxRadius = gf.editBox(vposI1, this.font, Component.translatable("world-gen.main.size-radius"), 2, 4);
         boxRadius.setValue(Integer.toString(cfg.radius));
         boxRadius.setFilter(numericPositiveStringFilter);
         // ----------------------
 
         // The option RECTANGLE has 2 parameters, on same line
-        lHSize   = gf.label(vposI1, font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textHSize, 0, 4);
+        lHSize   = gf.label(vposI1, font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textHSize, 0, 4);
         boxHSize = gf.editBox(vposI1, font, textHSize, 1, 4);
-        lVSize   = gf.label(vposI1, font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textVSize, 2, 4);
+        lVSize   = gf.label(vposI1, font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textVSize, 2, 4);
         boxVSize = gf.editBox(vposI1, font, textVSize, 3, 4);
         boxHSize.setValue(Integer.toString(cfg.hSize));
         boxHSize.setFilter(numericPositiveStringFilter);
@@ -179,37 +191,37 @@ public class WGConfigScreen extends Screen {
         // ----------------------
 
         // Common for CIRCLE, SQUARE, and RECTANGLE
-        lCenterX   = gf.label(vposI2, font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textCenterX, 0, 4);
+        lCenterX   = gf.label(vposI2, font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textCenterX, 0, 4);
         boxCenterX = gf.editBox(vposI2, font, textCenterX, 1, 4);
-        lCenterZ   = gf.label(vposI2, font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textCenterZ, 2, 4);
+        lCenterZ   = gf.label(vposI2, font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textCenterZ, 2, 4);
         boxCenterZ = gf.editBox(vposI2, font, textCenterZ, 3, 4);
-        boxCenterX.setValue(Integer.toString(cfg.center.x));
+        boxCenterX.setValue(Integer.toString(cfg.center.x()));
         boxCenterX.setFilter(numericStringFilter);
-        boxCenterZ.setValue(Integer.toString(cfg.center.z));
+        boxCenterZ.setValue(Integer.toString(cfg.center.z()));
         boxCenterZ.setFilter(numericStringFilter);
         btnCenterPicker = new ImageButton(gf.hCenter() + GUIFactory.LINE_CENTER_HORIZONTAL + GUIFactory.LINE_HSPACE,
-                                          vposI2, 20, 20, 0, 0, 20,
-                                          ACCESSIBILITY_TEXTURE, 32, 64,
+                                          vposI2, 20, 20,
+                                          PLAYER_PICKER_SPRITES,
                                           this::openPlayerPicker
         );
-        btnCenterPicker.active = wgMain.worldData().getLoadedPlayerTag() != null;
+        btnCenterPicker.active = wgMain.loadSinglePlayerTag().isPresent();
 
         // The option COORDINATES has 4 parameters, 2 on each line
-        lXMin   = gf.label(vposI1, font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textXMin, 0, 4);
+        lXMin   = gf.label(vposI1, font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textXMin, 0, 4);
         boxXMin = gf.editBox(vposI1, font, textXMin, 1, 4);
-        lZMin = gf.label(vposI1, font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textZMin, 2, 4);
+        lZMin = gf.label(vposI1, font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textZMin, 2, 4);
         boxZMin = gf.editBox(vposI1, font, textZMin, 3, 4);
-        lXMax   = gf.label(vposI2, font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textXMax, 0, 4);
+        lXMax   = gf.label(vposI2, font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textXMax, 0, 4);
         boxXMax = gf.editBox(vposI2, font, textXMax, 1, 4);
-        lZMax = gf.label(vposI2, font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textZMax, 2, 4);
+        lZMax = gf.label(vposI2, font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textZMax, 2, 4);
         boxZMax = gf.editBox(vposI2, font, textZMax, 3, 4);
-        boxXMin.setValue(Integer.toString(cfg.upperLeft.x));
+        boxXMin.setValue(Integer.toString(cfg.upperLeft.x()));
         boxXMin.setFilter(numericStringFilter);
-        boxZMin.setValue(Integer.toString(cfg.upperLeft.z));
+        boxZMin.setValue(Integer.toString(cfg.upperLeft.z()));
         boxZMin.setFilter(numericStringFilter);
-        boxXMax.setValue(Integer.toString(cfg.lowerRight.x));
+        boxXMax.setValue(Integer.toString(cfg.lowerRight.x()));
         boxXMax.setFilter(numericStringFilter);
-        boxZMax.setValue(Integer.toString(cfg.lowerRight.z));
+        boxZMax.setValue(Integer.toString(cfg.lowerRight.z()));
         boxZMax.setFilter(numericStringFilter);
         // ----------------------
 
@@ -217,7 +229,7 @@ public class WGConfigScreen extends Screen {
 
 
         /*
-        lCachedChunks = gf.label(gf.peekFromTop(), this.font, 0xFFFFFF, WGLabel.TextAlignment.CENTER, textCachedChunks, 0, 2);
+        lCachedChunks = gf.label(gf.peekFromTop(), this.font, 0xFFFFFFFF, WGLabel.TextAlignment.CENTER, textCachedChunks, 0, 2);
 
         boxCachedChunks = gf.editBox(gf.pushFromTop(), this.font, textCachedChunks, 3, 6);
         boxCachedChunks.setValue(Integer.toString(cfg.cachedChunks));
@@ -286,7 +298,7 @@ public class WGConfigScreen extends Screen {
             boxCachedChunks.setTextColor(0xEE6666);
         } else {
             btnStart.active = true;
-            boxCachedChunks.setTextColor(0xFFFFFF);
+            boxCachedChunks.setTextColor(0xFFFFFFFF);
         }
     }
      */
@@ -374,13 +386,13 @@ public class WGConfigScreen extends Screen {
         }
 
         if (cfg.enableWorldBreakingOptions) {
-            minecraft.setScreen(new WGDangerousConfirmScreen(this, this::doStart));
+            minecraft.gui.setScreen(new WGDangerousConfirmScreen(this, this::doStart));
         } else {
             // Only show the confirm backup screen once per session
             if(confirmedBackupScreen) {
                 doStart();
             } else {
-                minecraft.setScreen(new WGBackupConfirmScreen(this, this::doStart));
+                minecraft.gui.setScreen(new WGBackupConfirmScreen(this, this::doStart));
             }
         }
     }
@@ -398,7 +410,7 @@ public class WGConfigScreen extends Screen {
 
         if (cfg.pregenMode == PregenSizeMode.COORDINATES) {
             // Check that the coordinates make sense
-            if (cfg.upperLeft.x > cfg.lowerRight.x || cfg.upperLeft.z > cfg.lowerRight.z) {
+            if (cfg.upperLeft.x() > cfg.lowerRight.x() || cfg.upperLeft.z() > cfg.lowerRight.z()) {
                 valid = false;
             }
         }
@@ -422,30 +434,30 @@ public class WGConfigScreen extends Screen {
 
         switch (cfg.pregenMode) {
             case SQUARE -> {
-                start = new ChunkPos( cfg.center.x - cfg.radius, cfg.center.z - cfg.radius);
-                end   = new ChunkPos( cfg.center.x + cfg.radius, cfg.center.z + cfg.radius);
+                start = new ChunkPos( cfg.center.x() - cfg.radius, cfg.center.z() - cfg.radius);
+                end   = new ChunkPos( cfg.center.x() + cfg.radius, cfg.center.z() + cfg.radius);
             }
             case CIRCLE -> {
 
-                start = new ChunkPos( cfg.center.x - cfg.radius, cfg.center.z - cfg.radius);
-                end   = new ChunkPos( cfg.center.x + cfg.radius, cfg.center.z + cfg.radius);
+                start = new ChunkPos( cfg.center.x() - cfg.radius, cfg.center.z() - cfg.radius);
+                end   = new ChunkPos( cfg.center.x() + cfg.radius, cfg.center.z() + cfg.radius);
 
                 final int rSquared = cfg.radius * cfg.radius;
 
                 // Overwrite the chunk position filter, making sure to take the center offset into account
-                filter = (val) -> ((val.x-cfg.center.x) * (val.x-cfg.center.x) + (val.z-cfg.center.z) * (val.z-cfg.center.z)) <= rSquared;
+                filter = (val) -> ((val.x()-cfg.center.x()) * (val.x()-cfg.center.x()) + (val.z()-cfg.center.z()) * (val.z()-cfg.center.z())) <= rSquared;
             }
             case RECTANGLE -> {
                 int hCenter = Mth.floor((double) cfg.hSize / 2);
                 int vCenter = Mth.floor((double) cfg.vSize / 2);
 
                 // Place the rectangle around the given center, making sure to
-                start = new ChunkPos( cfg.center.x - hCenter, cfg.center.z - vCenter);
-                end   = new ChunkPos( cfg.center.x + hCenter, cfg.center.z + vCenter);
+                start = new ChunkPos( cfg.center.x() - hCenter, cfg.center.z() - vCenter);
+                end   = new ChunkPos( cfg.center.x() + hCenter, cfg.center.z() + vCenter);
             }
             case COORDINATES -> {
-                start = new ChunkPos( cfg.upperLeft.x,  cfg.upperLeft.z);
-                end   = new ChunkPos(cfg.lowerRight.x, cfg.lowerRight.z);
+                start = new ChunkPos( cfg.upperLeft.x(),  cfg.upperLeft.z());
+                end   = new ChunkPos(cfg.lowerRight.x(), cfg.lowerRight.z());
             }
             default -> throw new RuntimeException("Pregen mode " + cfg.pregenMode + " is not yet implemented!");
         }
@@ -477,7 +489,7 @@ public class WGConfigScreen extends Screen {
         assert this.minecraft != null;
 
         validateSettings();
-        minecraft.setScreen(new WGAdvancedConfigScreen(this));
+        minecraft.gui.setScreen(new WGAdvancedConfigScreen(this));
     }
 
     private void openDimensionSelector(Button btn) {
@@ -486,8 +498,8 @@ public class WGConfigScreen extends Screen {
         List<ResourceKey<Level>> dimensionList = wgMain
                 .worldStem()
                 .registries()
-                .getLayer(RegistryLayer.DIMENSIONS)
-                .registryOrThrow(Registries.LEVEL_STEM)
+                .compositeAccess()
+                .lookupOrThrow(Registries.LEVEL_STEM)
                 .entrySet()
                 .stream()
                 .map(Map.Entry::getKey)
@@ -500,42 +512,42 @@ public class WGConfigScreen extends Screen {
                 this,
                 dimensionList,
                 cfg.dimension,
-                el -> el.location().toString(),
+                el -> el.identifier().toString(),
                 this::onDimensionChanged
         );
 
         // Save our values before switching
         validateSettings();
-        minecraft.setScreen(screen);
+        minecraft.gui.setScreen(screen);
     }
 
     private void onDimensionChanged(ResourceKey<Level> newDim) {
         cfg.dimension = newDim;
-        btnDimension.setMessage(Component.translatable("world-gen.main.dimension", cfg.dimension.location().toString()));
+        btnDimension.setMessage(Component.translatable("world-gen.main.dimension", cfg.dimension.identifier().toString()));
     }
 
     private void openPlayerPicker(Button btn) {
-        final CompoundTag playerTag = wgMain.worldData().getLoadedPlayerTag();
+        final CompoundTag playerTag = wgMain.loadSinglePlayerTag().orElse(null);
 
         if(playerTag == null) {
             WorldGen.LOGGER.warn("Could not find a player.");
             return;
         }
 
-        final ListTag posList = (ListTag) playerTag.get("Pos");
+        final ListTag posList = playerTag.getList("Pos").orElse(null);
 
-        if(posList == null) {
+        if(posList == null || posList.size() < 3) {
             WorldGen.LOGGER.warn("Could not find the player position.");
             return;
         }
 
-        final DoubleTag xTag = (DoubleTag) posList.get(0);
-        final DoubleTag zTag = (DoubleTag) posList.get(2);
+        final double xPos = posList.getDoubleOr(0, 0.0);
+        final double zPos = posList.getDoubleOr(2, 0.0);
 
         if (btn == btnCenterPicker) {
-            cfg.center = new ChunkPos(SectionPos.blockToSectionCoord(xTag.getAsInt()), SectionPos.blockToSectionCoord(zTag.getAsInt()));
-            boxCenterX.setValue(Integer.toString(cfg.center.x));
-            boxCenterZ.setValue(Integer.toString(cfg.center.z));
+            cfg.center = new ChunkPos(SectionPos.blockToSectionCoord(Mth.floor(xPos)), SectionPos.blockToSectionCoord(Mth.floor(zPos)));
+            boxCenterX.setValue(Integer.toString(cfg.center.x()));
+            boxCenterZ.setValue(Integer.toString(cfg.center.z()));
         }
     }
 
@@ -550,7 +562,7 @@ public class WGConfigScreen extends Screen {
             wgMain.close();
             wgMain = null;
         }
-        minecraft.setScreen(lastScreen);
+        minecraft.gui.setScreen(lastScreen);
     }
 
     @Override
@@ -559,9 +571,8 @@ public class WGConfigScreen extends Screen {
     }
 
     @Override
-    public void render(@NotNull GuiGraphics guiGraphics, int i, int j, float f) {
-        this.renderBackground(guiGraphics);
-        guiGraphics.drawCenteredString(this.font, this.title, this.width / 2, 15, 16777215);
-        super.render(guiGraphics, i, j, f);
+    public void extractRenderState(@NotNull GuiGraphicsExtractor guiGraphics, int i, int j, float f) {
+        guiGraphics.centeredText(this.font, this.title, this.width / 2, 15, 0xFFFFFFFF);
+        super.extractRenderState(guiGraphics, i, j, f);
     }
 }

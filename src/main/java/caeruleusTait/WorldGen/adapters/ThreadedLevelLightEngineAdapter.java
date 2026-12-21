@@ -20,7 +20,11 @@ import org.jetbrains.annotations.Nullable;
 import java.util.concurrent.CompletableFuture;
 
 public class ThreadedLevelLightEngineAdapter extends ThreadedLevelLightEngine {
-    public ThreadedLevelLightEngineAdapter() {
+    /**
+     * A light engine that must never be used. It only exists so that vanilla code that requires
+     * a ThreadedLevelLightEngine (e.g. the WorldGenContext) gets one. WorldGen does all lighting itself.
+     */
+    public ThreadedLevelLightEngineAdapter(BlockGetter level) {
         super(new LightChunkGetter() {
             @Nullable
             @Override
@@ -30,7 +34,7 @@ public class ThreadedLevelLightEngineAdapter extends ThreadedLevelLightEngine {
 
             @Override
             public BlockGetter getLevel() {
-                return null;
+                return level;
             }
         }, null, false, null, null);
     }
@@ -125,7 +129,7 @@ public class ThreadedLevelLightEngineAdapter extends ThreadedLevelLightEngine {
     }
 
     @Override
-    public boolean lightOnInSection(SectionPos sectionPos) {
+    public boolean lightOnInColumn(long sectionZeroNode) {
         throw new RuntimeException("NyI");
     }
 
@@ -141,11 +145,6 @@ public class ThreadedLevelLightEngineAdapter extends ThreadedLevelLightEngine {
 
     @Override
     public int getMaxLightSection() {
-        throw new RuntimeException("NyI");
-    }
-
-    @Override
-    public void updateSectionStatus(BlockPos blockPos, boolean bl) {
         throw new RuntimeException("NyI");
     }
 }

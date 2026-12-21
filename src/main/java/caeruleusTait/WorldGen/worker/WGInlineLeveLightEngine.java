@@ -8,6 +8,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.*;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.lighting.LayerLightEventListener;
 import net.minecraft.world.level.lighting.LayerLightSectionStorage;
 import net.minecraft.world.level.lighting.LevelLightEngine;
@@ -63,7 +64,7 @@ public class WGInlineLeveLightEngine extends LevelLightEngine {
      * loaded in a queue and still must be further processed.
      */
     public synchronized ChunkAccess prepareLoadedChunk(ChunkAccess chunkAccess) {
-        if (!chunkAccess.getStatus().isOrAfter(ChunkStatus.INITIALIZE_LIGHT)) {
+        if (!chunkAccess.getPersistedStatus().isOrAfter(ChunkStatus.INITIALIZE_LIGHT)) {
             return chunkAccess;
         }
 
@@ -79,7 +80,7 @@ public class WGInlineLeveLightEngine extends LevelLightEngine {
             super.queueSectionData(LightLayer.BLOCK, SectionPos.of(chunkPos, i), null);
             super.queueSectionData(LightLayer.SKY, SectionPos.of(chunkPos, i), null);
         }
-        for (int i = this.levelHeightAccessor.getMinSection(); i < this.levelHeightAccessor.getMaxSection(); ++i) {
+        for (int i = this.levelHeightAccessor.getMinSectionY(); i <= this.levelHeightAccessor.getMaxSectionY(); ++i) {
             super.updateSectionStatus(SectionPos.of(chunkPos, i), true);
         }
     }
@@ -145,8 +146,8 @@ public class WGInlineLeveLightEngine extends LevelLightEngine {
     }
 
     @Override
-    public synchronized boolean lightOnInSection(SectionPos sectionPos) {
-        return super.lightOnInSection(sectionPos);
+    public synchronized boolean lightOnInColumn(long sectionZeroNode) {
+        return super.lightOnInColumn(sectionZeroNode);
     }
 
     @Override
@@ -162,10 +163,5 @@ public class WGInlineLeveLightEngine extends LevelLightEngine {
     @Override
     public int getMaxLightSection() {
         return super.getMaxLightSection();
-    }
-
-    @Override
-    public synchronized void updateSectionStatus(BlockPos blockPos, boolean bl) {
-        super.updateSectionStatus(blockPos, bl);
     }
 }

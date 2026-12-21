@@ -4,9 +4,12 @@
 package caeruleusTait.WorldGen.worker.storage;
 
 import caeruleusTait.WorldGen.WorldGen;
-import caeruleusTait.WorldGen.mixin.ChunkStorageAccessor;
 import caeruleusTait.WorldGen.mixin.IOWorkerAccessor;
 import caeruleusTait.WorldGen.mixin.RegionFileStorageAccessor;
+import caeruleusTait.WorldGen.mixin.SimpleRegionStorageAccessor;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.world.level.chunk.storage.RegionStorageInfo;
 import caeruleusTait.WorldGen.worker.WGLevel;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -22,6 +25,7 @@ import org.apache.commons.lang3.concurrent.BasicThreadFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -58,11 +62,11 @@ public class WGChunkIO {
 
     public record RegionPos(int rx, int rz) {
         public long toLong() {
-            return ChunkPos.asLong(rx, rz);
+            return ChunkPos.pack(rx, rz);
         }
 
         public static long asLong(int x, int z) {
-            return ChunkPos.asLong(x, z);
+            return ChunkPos.pack(x, z);
         }
 
         public static RegionPos fromChunkPos(ChunkPos cpos) {
@@ -72,7 +76,7 @@ public class WGChunkIO {
 
     public WGChunkIO(WGLevel _level) {
         level = _level;
-        storage = ((IOWorkerAccessor) ((ChunkStorageAccessor) _level.extractChunkMap()).getWorker()).getStorage();
+        storage = ((IOWorkerAccessor) ((SimpleRegionStorageAccessor) _level.extractChunkMap()).getWorker()).getStorage();
         storageAccessor = (RegionFileStorageAccessor) (Object) storage;
 
         dimension = level.dimension();
@@ -110,17 +114,17 @@ public class WGChunkIO {
         synchronized (rData) {
             future = CompletableFuture.supplyAsync(() -> {
                 try {
-                    storageAccessor.callWrite(pos, tag);
+                    storage.write(pos, tag);
                 } catch (IOException e) {
                     throw new RuntimeException(e);
                 }
                 synchronized (rData) {
-                    rData.toWriteTags.remove(pos.toLong());
+                    rData.toWriteTags.remove(pos.pack());
                 }
 
                 // Flush
                 if (rData.lastFlush.incrementAndGet() >= FLUSH_EVERY) {
-                    RegionFile rf = storageAccessor.getRegionCache().get(rData.pos.toLong());
+                    RegionFile rf = regionFileFor(rData.pos.toLong());
                     if (rf == null) {
                         WorldGen.LOGGER.warn("Unable to flush region file for [{}, {}]", rData.pos.rx, rData.pos.rz);
                     } else {
@@ -160,7 +164,7 @@ public class WGChunkIO {
         final RegionData rData = regionDataFor(pos);
         CompoundTag tag;
         synchronized (rData) {
-            tag = rData.toWriteTags.get(pos.toLong());
+            tag = rData.toWriteTags.get(pos.pack());
         }
         if (tag != null) {
             return tag;
@@ -173,7 +177,23 @@ public class WGChunkIO {
         if (tag == null) {
             return null;
         }
-        return level.extractChunkMap().upgradeChunkTag(dimension, level::getDataStorage, tag, chunkGenerator.getTypeNameForDataFixer());
+        return level.extractChunkMap().upgradeChunkTag(
+                tag,
+                -1,
+                ChunkMap.getChunkDataFixContextTag(dimension, chunkGenerator.getTypeNameForDataFixer()),
+                SharedConstants.getCurrentVersion().dataVersion().version()
+        );
+    }
+
+    public RegionStorageInfo storageInfo() {
+        return storage.info();
+    }
+
+    private RegionFile regionFileFor(long regionKey) {
+        synchronized (storage) {
+            Optional<RegionFile> rf = storageAccessor.getRegionCache().get(regionKey);
+            return rf == null ? null : rf.orElse(null);
+        }
     }
 
     public synchronized void close() {
@@ -193,7 +213,7 @@ public class WGChunkIO {
         List<CompletableFuture<Void>> futures = regionDataMap.long2ObjectEntrySet().stream().map(x -> {
             RegionData data = x.getValue();
             synchronized (data) {
-                RegionFile rf = storageAccessor.getRegionCache().get(x.getLongKey());
+                RegionFile rf = regionFileFor(x.getLongKey());
                 if (rf == null) {
                     return CompletableFuture.completedFuture((Void) null);
                 }

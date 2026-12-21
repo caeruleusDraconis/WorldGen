@@ -2,29 +2,23 @@
   "required": true,
   "minVersion": "0.8",
   "package": "caeruleusTait.WorldGen.mixin",
-  "compatibilityLevel": "JAVA_17",
+  "compatibilityLevel": "JAVA_21",
   "mixins": [
     "ChunkMapAccessor",
-    "ChunkSerializerMixin",
-    "ChunkStorageAccessor",
     "IOWorkerAccessor",
-    "MinecraftServerAccessor",
     "PersistentEntitySectionManagerAccessor",
     "RegionFileStorageAccessor",
     "RegionFileStorageMixin",
-    "SectionStorageAccessor",
+    "SerializableChunkDataMixin",
     "ServerLevelMixinAccessor",
+    "SimpleRegionStorageAccessor",
     "StructureTemplatePaletteAccessor",
     "StructureTemplatePaletteMixin"
   ],
   "client": [
-    "ScreenAccessor",
-    "SelectWorldScreenMixin",
-    "WorldListEntryAccessor",
-    "WorldOpenFlowsAccessor"
+    "SelectWorldScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1
-  },
-  "refmap": "world-gen.refmap.json"
+  }
 }

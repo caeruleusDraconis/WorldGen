@@ -3,16 +3,18 @@
 
 package caeruleusTait.WorldGen.adapters;
 
-import caeruleusTait.WorldGen.worker.WGMain;
+import net.minecraft.core.LayeredRegistryAccess;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.players.PlayerList;
+import net.minecraft.server.RegistryLayer;
+import net.minecraft.world.level.storage.PlayerDataStorage;
 
-public class PlayerListAdapter extends PlayerList {
+public class PlayerListAdapter extends net.minecraft.server.players.PlayerList {
     public PlayerListAdapter(
             MinecraftServer minecraftServer,
-            WGMain main
+            LayeredRegistryAccess<RegistryLayer> registries,
+            PlayerDataStorage playerDataStorage
     ) {
-        super(minecraftServer, main.worldStem().registries(), null, 0);
+        super(minecraftServer, registries, playerDataStorage, minecraftServer.notificationManager());
     }
 
     @Override

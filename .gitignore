@@ -39,3 +39,4 @@ WorldGen.java
 mods.toml
 fabric.mod.json
 pack.mcmeta
+world-gen.mixins.json

@@ -56,7 +56,8 @@ This table shows the current support status for the Minecraft version.
 
 | Minecraft Version | Status            |
 |-------------------|-------------------|
-| `1.20`            | Supported         |
+| `26.3`            | Supported (Fabric and Forge) |
+| `1.20`            | No future updates |
 | `1.19`            | No future updates |
 | `1.18.2`          | No future updates |
 

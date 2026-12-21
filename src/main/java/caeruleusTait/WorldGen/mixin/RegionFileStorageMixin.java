@@ -3,29 +3,24 @@
 
 package caeruleusTait.WorldGen.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.storage.RegionFile;
 import net.minecraft.world.level.chunk.storage.RegionFileStorage;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.concurrent.locks.ReentrantLock;
-
+/**
+ * WorldGen reads and writes region files from several threads (one IO thread per region), so the
+ * region file cache must not be modified concurrently. Synchronizes on the storage itself, which is
+ * also what WGChunkIO uses when it looks up cached region files.
+ */
 @Mixin(RegionFileStorage.class)
 public abstract class RegionFileStorageMixin {
-
-    final private ReentrantLock mutex = new ReentrantLock();
-
-    @Inject(method = "getRegionFile", at = @At("HEAD"))
-    private void acquireLock(ChunkPos chunkPos, CallbackInfoReturnable<RegionFile> cir) {
-        mutex.lock();
+    @WrapMethod(method = "getRegionFile")
+    private RegionFile worldGen$lockedGetRegionFile(ChunkPos chunkPos, boolean create, Operation<RegionFile> original) {
+        synchronized (this) {
+            return original.call(chunkPos, create);
+        }
     }
-
-    @Inject(method = "getRegionFile", at = @At("RETURN"))
-    private void releaseLock(ChunkPos chunkPos, CallbackInfoReturnable<RegionFile> cir) {
-        mutex.unlock();
-    }
-
 }

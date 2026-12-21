@@ -4,7 +4,8 @@
 package caeruleusTait.WorldGen.gui.screens;
 
 import caeruleusTait.WorldGen.gui.GUIFactory;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.TextAlignment;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.MultiLineLabel;
 import net.minecraft.client.gui.screens.Screen;
@@ -39,11 +40,10 @@ public class WGDangerousConfirmScreen extends Screen {
     }
 
     @Override
-    public void render(@NotNull GuiGraphics guiGraphics, int i, int j, float f) {
-        this.renderBackground(guiGraphics);
-        guiGraphics.drawCenteredString(this.font, this.title, this.width / 2, 25, 0xFF9900);
-        multiLineLabel.renderCentered(guiGraphics, width / 2, 70);
-        super.render(guiGraphics, i, j, f);
+    public void extractRenderState(@NotNull GuiGraphicsExtractor guiGraphics, int i, int j, float f) {
+        guiGraphics.centeredText(this.font, this.title, this.width / 2, 25, 0xFFFF9900);
+        multiLineLabel.visitLines(TextAlignment.CENTER, width / 2, 70, font.lineHeight, guiGraphics.textRenderer());
+        super.extractRenderState(guiGraphics, i, j, f);
     }
 
     private void onAccept(Button btn) {
@@ -56,6 +56,6 @@ public class WGDangerousConfirmScreen extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 }

@@ -7,6 +7,7 @@ FILES=(
   'o|src/main/resources/META-INF/mods.toml'
   'o|src/main/resources/fabric.mod.json'
   'o|src/main/resources/pack.mcmeta'
+  'c|src/main/resources/world-gen.mixins.json'
 )
 
 

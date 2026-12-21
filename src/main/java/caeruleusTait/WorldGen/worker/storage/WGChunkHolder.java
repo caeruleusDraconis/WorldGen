@@ -9,7 +9,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
-import net.minecraft.world.level.chunk.ChunkStatus;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import org.jetbrains.annotations.Nullable;
 
@@ -46,12 +46,12 @@ public class WGChunkHolder {
     }
 
     public ChunkStatus getStatus() {
-        return chunkAccess.getStatus();
+        return chunkAccess.getPersistedStatus();
     }
 
     public ChunkStatus update(ChunkAccess _chunkAccess) {
-        final ChunkStatus oldStatus = chunkAccess.getStatus();
-        if (_chunkAccess.getStatus().isOrAfter(chunkAccess.getStatus())) {
+        final ChunkStatus oldStatus = chunkAccess.getPersistedStatus();
+        if (_chunkAccess.getPersistedStatus().isOrAfter(chunkAccess.getPersistedStatus())) {
             chunkAccess = _chunkAccess;
         }
         return oldStatus;
@@ -67,17 +67,17 @@ public class WGChunkHolder {
 
     public synchronized void storeLightData(LevelLightEngine engine) {
         lightData = new WGLightEngineData(engine, chunkAccess.getPos());
-        lightLoadedIn.add(Thread.currentThread().getId());
+        lightLoadedIn.add(Thread.currentThread().threadId());
     }
 
     public synchronized void ensureLightDataLoaded(WGInlineLeveLightEngine engine) {
-        if (chunkAccess.getStatus().equals(ChunkStatus.INITIALIZE_LIGHT)) {
+        if (chunkAccess.getPersistedStatus().equals(ChunkStatus.INITIALIZE_LIGHT)) {
             engine.initializeLight(chunkAccess);
         }
-        if (!chunkAccess.getStatus().isOrAfter(ChunkStatus.LIGHT)) {
+        if (!chunkAccess.getPersistedStatus().isOrAfter(ChunkStatus.LIGHT)) {
             return;
         }
-        if (lightLoadedIn.add(Thread.currentThread().getId())) {
+        if (lightLoadedIn.add(Thread.currentThread().threadId())) {
             if (lightData != null) {
                 lightData.loadLightEngineData(engine);
             }

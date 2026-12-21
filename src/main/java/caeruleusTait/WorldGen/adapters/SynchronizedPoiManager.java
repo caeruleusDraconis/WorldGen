@@ -3,7 +3,6 @@
 
 package caeruleusTait.WorldGen.adapters;
 
-import caeruleusTait.WorldGen.mixin.SectionStorageAccessor;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -12,7 +11,13 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
+import net.minecraft.world.level.chunk.storage.RegionStorageInfo;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.world.level.chunk.storage.ChunkIOErrorReporter;
 import net.minecraft.world.entity.ai.village.poi.PoiSection;
+import com.mojang.datafixers.DataFixer;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelReader;
@@ -30,19 +35,27 @@ import java.util.stream.Stream;
 public class SynchronizedPoiManager extends PoiManager {
     private final PoiManager real;
 
-    public SynchronizedPoiManager(PoiManager _real, Path _path) {
-        super(_path.resolve("poi_tmp"), null, false, null, null);
+    /**
+     * Wraps the real POI manager and synchronizes every access, since WorldGen generates chunks in parallel.
+     * The super class is never used for actual storage (it only points to an unused "poi_tmp" folder).
+     */
+    public SynchronizedPoiManager(
+            PoiManager _real,
+            RegionStorageInfo _info,
+            Path _path,
+            DataFixer _fixerUpper,
+            RegistryAccess _registryAccess,
+            ChunkIOErrorReporter _errorReporter,
+            LevelHeightAccessor _levelHeightAccessor
+    ) {
+        super(_info, _path.resolve("poi_tmp"), _fixerUpper, false, _registryAccess, _errorReporter, _levelHeightAccessor);
         real = _real;
     }
 
-    public synchronized void flushAndRemove(ChunkPos chunkPos) {
-        real.flush(chunkPos);
-        ((SectionStorageAccessor<PoiSection>) real).getStorage().remove(chunkPos.toLong());
-    }
-
+    @Nullable
     @Override
-    public synchronized void add(BlockPos blockPos, Holder<PoiType> holder) {
-        real.add(blockPos, holder);
+    public synchronized PoiRecord add(BlockPos blockPos, Holder<PoiType> holder) {
+        return real.add(blockPos, holder);
     }
 
     @Override
@@ -183,11 +196,6 @@ public class SynchronizedPoiManager extends PoiManager {
     }
 
     @Override
-    public synchronized int getFreeTickets(BlockPos blockPos) {
-        return real.getFreeTickets(blockPos);
-    }
-
-    @Override
     public synchronized int sectionsToVillage(SectionPos sectionPos) {
         return real.sectionsToVillage(sectionPos);
     }
@@ -222,6 +230,16 @@ public class SynchronizedPoiManager extends PoiManager {
         return real.hasWork();
     }
 
+    @Override
+    public synchronized CompletableFuture<?> prefetch(ChunkPos chunkPos) {
+        return real.prefetch(chunkPos);
+    }
+
+    @Override
+    public synchronized void flushAll() {
+        real.flushAll();
+    }
+
     @Nullable
     @Override
     protected synchronized Optional<PoiSection> get(long l) {
@@ -251,5 +269,6 @@ public class SynchronizedPoiManager extends PoiManager {
     @Override
     public synchronized void close() throws IOException {
         real.close();
+        super.close();
     }
 }
