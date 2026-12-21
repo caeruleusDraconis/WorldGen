@@ -4,7 +4,7 @@
 package caeruleusTait.WorldGen.gui.widgets;
 
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
@@ -32,7 +32,7 @@ public class WGLabel implements Renderable, GuiEventListener, NarratableEntry {
     public WGLabel(Font _font, int _x, int _y, int _length, int _height, TextAlignment _alignment, Component _component, int _color) {
         font = _font;
         component = _component;
-        color = _color;
+        color = withAlpha(_color);
         alignment = _alignment;
         x = _x;
         y = _y;
@@ -65,7 +65,12 @@ public class WGLabel implements Renderable, GuiEventListener, NarratableEntry {
     }
 
     public void setColor(int _color) {
-        color = _color;
+        color = withAlpha(_color);
+    }
+
+    /** Text colors are ARGB now; plain RGB values would be fully transparent. */
+    private static int withAlpha(int c) {
+        return (c & 0xFF000000) == 0 ? (c | 0xFF000000) : c;
     }
 
     public boolean isVisible() {
@@ -77,9 +82,9 @@ public class WGLabel implements Renderable, GuiEventListener, NarratableEntry {
     }
 
     @Override
-    public void render(@NotNull GuiGraphics guiGraphics, int i, int j, float f) {
+    public void extractRenderState(@NotNull GuiGraphicsExtractor graphics, int i, int j, float f) {
         if (visible) {
-            guiGraphics.drawString(font, component, startX, startY, color);
+            graphics.text(font, component, startX, startY, color);
         }
     }
 

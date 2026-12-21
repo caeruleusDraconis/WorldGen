@@ -8,27 +8,26 @@ import caeruleusTait.WorldGen.gui.GUIFactory;
 import caeruleusTait.WorldGen.worker.WGChunkProgressListener;
 import caeruleusTait.WorldGen.worker.WGMain;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.*;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import net.minecraft.Util;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.util.Util;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.AlertScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.chunk.ChunkStatus;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.concurrent.CompletableFuture;
@@ -55,8 +54,11 @@ public class WGLoadingScreen extends Screen {
     private final WGChunkProgressListener progressListener;
     private long lastNarration = -1L;
 
-    private NativeImage progressImg;
-    private DynamicTexture progressTexture;
+    private static final Identifier PROGRESS_TEXTURE_ID = Identifier.fromNamespaceAndPath("world-gen", "dynamic/progress");
+
+    private final NativeImage progressImg;
+    private final DynamicTexture progressTexture;
+    private boolean textureRegistered = false;
 
     private long frameCounter = 0;
 
@@ -67,9 +69,7 @@ public class WGLoadingScreen extends Screen {
         object2IntOpenHashMap.put(ChunkStatus.STRUCTURE_STARTS, nativeColor(0x999999));
         object2IntOpenHashMap.put(ChunkStatus.STRUCTURE_REFERENCES, nativeColor(0x5F6191));
         object2IntOpenHashMap.put(ChunkStatus.BIOMES, nativeColor(0x80B252));
-        object2IntOpenHashMap.put(ChunkStatus.NOISE, nativeColor(0xD1D1D1));
-        object2IntOpenHashMap.put(ChunkStatus.SURFACE, nativeColor(0x726809));
-        object2IntOpenHashMap.put(ChunkStatus.CARVERS, nativeColor(0x303572));
+        object2IntOpenHashMap.put(ChunkStatus.TERRAIN, nativeColor(0x726809));
         object2IntOpenHashMap.put(ChunkStatus.FEATURES, nativeColor(0x21C600));
         object2IntOpenHashMap.put(ChunkStatus.INITIALIZE_LIGHT, nativeColor(0xCCCCCC));
         object2IntOpenHashMap.put(ChunkStatus.LIGHT, nativeColor(0xFFE0A0));
@@ -84,9 +84,7 @@ public class WGLoadingScreen extends Screen {
         object2IntOpenHashMap.put(ChunkStatus.STRUCTURE_STARTS, nativeColor(0x696969));
         object2IntOpenHashMap.put(ChunkStatus.STRUCTURE_REFERENCES, nativeColor(0x3F4161));
         object2IntOpenHashMap.put(ChunkStatus.BIOMES, nativeColor(0x809252));
-        object2IntOpenHashMap.put(ChunkStatus.NOISE, nativeColor(0xA1A1A1));
-        object2IntOpenHashMap.put(ChunkStatus.SURFACE, nativeColor(0x423409));
-        object2IntOpenHashMap.put(ChunkStatus.CARVERS, nativeColor(0x101542));
+        object2IntOpenHashMap.put(ChunkStatus.TERRAIN, nativeColor(0x423409));
         object2IntOpenHashMap.put(ChunkStatus.FEATURES, nativeColor(0x215600));
         object2IntOpenHashMap.put(ChunkStatus.INITIALIZE_LIGHT, nativeColor(0x8C8C8C));
         object2IntOpenHashMap.put(ChunkStatus.LIGHT, nativeColor(0x917249));
@@ -113,8 +111,8 @@ public class WGLoadingScreen extends Screen {
         this.lastChunkTime = -1;
         this.lastChunkCount = 0;
         this.cfg = WGConfigState.get();
-        this.progressImg = new NativeImage(NativeImage.Format.RGBA, progressListener.getDiameter(), progressListener.getDiameter(), true);
-        this.progressTexture = new DynamicTexture(progressImg);
+        this.progressTexture = new DynamicTexture(() -> "WorldGen progress", progressListener.getDiameter(), progressListener.getDiameter(), true);
+        this.progressImg = progressTexture.getPixels();
     }
 
     @Override
@@ -122,9 +120,8 @@ public class WGLoadingScreen extends Screen {
         final GUIFactory gf = new GUIFactory(this);
 
         final CycleButton.Builder<Component> viewToggleBuilder =
-                CycleButton.builder((Component value) -> Component.literal(value.getString()))
-                        .withValues(CommonComponents.OPTION_ON, CommonComponents.OPTION_OFF)
-                        .withInitialValue(CommonComponents.optionStatus(cfg.enableProgress));
+                CycleButton.builder((Component value) -> Component.literal(value.getString()), CommonComponents.optionStatus(cfg.enableProgress))
+                        .withValues(CommonComponents.OPTION_ON, CommonComponents.OPTION_OFF);
 
         CycleButton<Component> btnViewToggle = gf.cycleButton(gf.peekFromBottom(),
                 Component.translatable("world-gen.loading.toggleView"),
@@ -161,7 +158,7 @@ public class WGLoadingScreen extends Screen {
 
         if(this.main.isAborted()) {
             nextScreen = new AlertScreen(
-                    () -> { minecraft.setScreen(lastScreen); },
+                    () -> { minecraft.gui.setScreen(lastScreen); },
                     Component.literal("Error"),
                     Component.literal("An error occurred during WorldGen!\n\nPlease check the Minecraft logs and submit the stack trace of the error on GitHub."));
         }
@@ -176,7 +173,7 @@ public class WGLoadingScreen extends Screen {
 
         unload = new WGUnloadingScreen(main, nextScreen);
 
-        this.minecraft.setScreen(unload);
+        this.minecraft.gui.setScreen(unload);
         CompletableFuture.runAsync(
                 () -> {
                     try {
@@ -189,8 +186,13 @@ public class WGLoadingScreen extends Screen {
                 }
         );
 
-        progressImg.close();
-        progressTexture.close();
+        if (textureRegistered) {
+            // Releasing the texture also closes it (and its pixel buffer)
+            minecraft.getTextureManager().release(PROGRESS_TEXTURE_ID);
+            textureRegistered = false;
+        } else {
+            progressTexture.close();
+        }
     }
 
     @Override
@@ -212,7 +214,7 @@ public class WGLoadingScreen extends Screen {
     }
 
     @Override
-    public void render(@NotNull GuiGraphics guiGraphics, int i, int j, float f) {
+    public void extractRenderState(@NotNull GuiGraphicsExtractor guiGraphics, int i, int j, float f) {
         if(this.done) {
             this.triggerImmediateNarration(true);
             this.onClose();
@@ -238,9 +240,7 @@ public class WGLoadingScreen extends Screen {
                 lastChunkTime = newChunkTime;
             }
         }
-
-        this.renderBackground(guiGraphics);
-        guiGraphics.drawCenteredString(this.font, this.title, this.width / 2, 15, 16777215);
+        guiGraphics.centeredText(this.font, this.title, this.width / 2, 15, 0xFFFFFFFF);
 
         // Narration function of minecraft
         long l = Util.getMillis();
@@ -253,9 +253,9 @@ public class WGLoadingScreen extends Screen {
         int xCenter = this.width / 2;
         int top = 20 + this.font.lineHeight;
 
-        guiGraphics.drawCenteredString(this.font, this.getFormattedProgress(), xCenter, top, 0xFFFFFF);
+        guiGraphics.centeredText(this.font, this.getFormattedProgress(), xCenter, top, 0xFFFFFFFF);
         top += 5 + this.font.lineHeight;
-        guiGraphics.drawCenteredString(this.font, String.format("%.1f CPS   [%d/%d]", cps, this.main.getGenCount(), chunkTotal), xCenter, top, 0xFFFFFF);
+        guiGraphics.centeredText(this.font, String.format("%.1f CPS   [%d/%d]", cps, this.main.getGenCount(), chunkTotal), xCenter, top, 0xFFFFFFFF);
         top += 5 + this.font.lineHeight;
 
         int verticalSpace = this.btnReturn.getY() - 10 - top;
@@ -274,10 +274,10 @@ public class WGLoadingScreen extends Screen {
             );
         }
 
-        super.render(guiGraphics, i, j, f);
+        super.extractRenderState(guiGraphics, i, j, f);
     }
 
-    public void renderChunks(@NotNull GuiGraphics guiGraphics, WGChunkProgressListener chunkProgressListener, int xMin, int xMax, int yMin, int yMax) {
+    public void renderChunks(@NotNull GuiGraphicsExtractor guiGraphics, WGChunkProgressListener chunkProgressListener, int xMin, int xMax, int yMin, int yMax) {
         int diameter = chunkProgressListener.getDiameter();
         int colorBorder = 0xFF666666;
 
@@ -289,7 +289,12 @@ public class WGLoadingScreen extends Screen {
         }
 
         // Render the texture
-        renderTexture(xMin, yMin, xMax, yMax, diameter);
+        if (!textureRegistered) {
+            minecraft.getTextureManager().register(PROGRESS_TEXTURE_ID, progressTexture);
+            textureRegistered = true;
+        }
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, PROGRESS_TEXTURE_ID, xMin, yMin, 0.0F, 0.0F,
+                xMax - xMin, yMax - yMin, diameter, diameter, diameter, diameter);
 
         // Create a border
         guiGraphics.fill(xMin-1, yMin-1, xMax+1, yMin, colorBorder); // Right
@@ -311,24 +316,9 @@ public class WGLoadingScreen extends Screen {
                 final ChunkStatus chunkStatus = getStatusLocal(statuses, spawnPos, r, v, w);
                 final boolean isUnloaded = isUnloadedLocal(unloaded, spawnPos, r, v, w);
                 final int color = (isUnloaded ? COLORS_UNLOADED.getInt(chunkStatus) : COLORS.getInt(chunkStatus));
-                progressImg.setPixelRGBA(v, w, color);
+                progressImg.setPixelABGR(v, w, color);
             }
         }
-    }
-
-    public void renderTexture(double xMin, double yMin, double xMax, double yMax, float diameter) {
-        Tesselator tesselator = Tesselator.getInstance();
-        BufferBuilder bufferBuilder = tesselator.getBuilder();
-        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-        RenderSystem.setShaderTexture(0, progressTexture.getId());
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-
-        bufferBuilder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        bufferBuilder.vertex(xMin, yMax, 0.0).uv(0.0F, 1.0F).color(255, 255, 255, 255).endVertex();
-        bufferBuilder.vertex(xMax, yMax, 0.0).uv(1.0F, 1.0F).color(255, 255, 255, 255).endVertex();
-        bufferBuilder.vertex(xMax, yMin, 0.0).uv(1.0F, 0.0F).color(255, 255, 255, 255).endVertex();
-        bufferBuilder.vertex(xMin, yMin, 0.0).uv(0.0F, 0.0F).color(255, 255, 255, 255).endVertex();
-        tesselator.end();
     }
 
     /**
@@ -342,7 +332,7 @@ public class WGLoadingScreen extends Screen {
      * @return Whether the given chunk is marked as unloaded in the cached set
      */
     private static boolean isUnloadedLocal(LongSet unloaded, ChunkPos spawnPos, int radius, int x, int z) {
-        return unloaded.contains(ChunkPos.asLong(x + spawnPos.x - radius, z + spawnPos.z - radius));
+        return unloaded.contains(ChunkPos.pack(x + spawnPos.x() - radius, z + spawnPos.z() - radius));
     }
 
     /**
@@ -356,7 +346,7 @@ public class WGLoadingScreen extends Screen {
      * @return The chunk status of the chunk in the cached map
      */
     private static ChunkStatus getStatusLocal(Long2ObjectMap<ChunkStatus> statuses, ChunkPos spawnPos, int radius, int x, int z) {
-        return statuses.get(ChunkPos.asLong(x + spawnPos.x - radius, z + spawnPos.z - radius));
+        return statuses.get(ChunkPos.pack(x + spawnPos.x() - radius, z + spawnPos.z() - radius));
     }
 
 }

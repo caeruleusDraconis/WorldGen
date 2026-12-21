@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "caeruleusTait.WorldGen.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ChunkMapAccessor",
+    "IOWorkerAccessor",
+    "PersistentEntitySectionManagerAccessor",
+    "RegionFileStorageAccessor",
+    "RegionFileStorageMixin",
+    "SerializableChunkDataMixin",
+    "ServerLevelMixinAccessor",
+    "SimpleRegionStorageAccessor",
+    "StructureTemplatePaletteAccessor",
+    "StructureTemplatePaletteMixin"
+  ],
+  "client": [
+    "SelectWorldScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

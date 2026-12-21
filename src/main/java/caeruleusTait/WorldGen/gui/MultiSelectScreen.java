@@ -3,7 +3,8 @@
 
 package caeruleusTait.WorldGen.gui;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.screens.Screen;
@@ -74,25 +75,24 @@ public class MultiSelectScreen<T> extends Screen {
         if (theList.getSelected() != null) {
             callback.selected(theList.getSelected().entry);
         }
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 
     private void onCancel(Button btn) {
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 
     @Override
-    public void render(@NotNull GuiGraphics guiGraphics, int i, int j, float f) {
-        this.renderBackground(guiGraphics);
-        theList.render(guiGraphics, i, j, f);
-        guiGraphics.drawCenteredString(font, title, width / 2, 8, 16777215);
-        guiGraphics.drawCenteredString(font, subtitle, width / 2, 28, 10526880);
-        super.render(guiGraphics, i, j, f);
+    public void extractRenderState(@NotNull GuiGraphicsExtractor guiGraphics, int i, int j, float f) {
+        theList.extractRenderState(guiGraphics, i, j, f);
+        guiGraphics.centeredText(font, title, width / 2, 8, 0xFFFFFFFF);
+        guiGraphics.centeredText(font, subtitle, width / 2, 28, 0xFFA0A0A0);
+        super.extractRenderState(guiGraphics, i, j, f);
     }
 
     private void updateButtonValidity() {
@@ -101,7 +101,7 @@ public class MultiSelectScreen<T> extends Screen {
 
     private class TheList extends ObjectSelectionList<TheEntry> {
         public TheList(List<TheEntry> entryList) {
-            super(MultiSelectScreen.this.minecraft, MultiSelectScreen.this.width, MultiSelectScreen.this.height, 40, MultiSelectScreen.this.height - 37, 16);
+            super(MultiSelectScreen.this.minecraft, MultiSelectScreen.this.width, MultiSelectScreen.this.height - 40 - 37, 40, 16);
 
             entryList.forEach(this::addEntry);
         }
@@ -127,13 +127,13 @@ public class MultiSelectScreen<T> extends Screen {
         }
 
         @Override
-        public void render(@NotNull GuiGraphics guiGraphics, int i, int j, int k, int l, int m, int n, int o, boolean bl, float f) {
-            guiGraphics.drawString(font, name, k + 5, j + 2, 16777215);
+        public void extractContent(@NotNull GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, boolean hovered, float a) {
+            guiGraphics.text(font, name, getContentX() + 5, getContentY() + 2, 0xFFFFFFFF);
         }
 
         @Override
-        public boolean mouseClicked(double d, double e, int i) {
-            if (i == 0) {
+        public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (event.button() == 0) {
                 MultiSelectScreen.this.theList.setSelected(this);
                 return true;
             } else {

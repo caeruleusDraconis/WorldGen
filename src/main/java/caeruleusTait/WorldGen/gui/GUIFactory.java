@@ -4,6 +4,7 @@
 package caeruleusTait.WorldGen.gui;
 
 import caeruleusTait.WorldGen.gui.widgets.WGCheckbox;
+import caeruleusTait.WorldGen.gui.widgets.WGEditBox;
 import caeruleusTait.WorldGen.gui.widgets.WGLabel;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.Button;
@@ -131,7 +132,7 @@ public final class GUIFactory {
      * @param label The label to assign the button
      * @return The built EditBox
      */
-    public EditBox editBox(int vPos, Font font, Component label) {
+    public WGEditBox editBox(int vPos, Font font, Component label) {
         return editBox(vPos, font, label, 0, 1);
     }
 
@@ -145,9 +146,9 @@ public final class GUIFactory {
      * @param hMax The maximum amount of columns in this row
      * @return The built EditBox
      */
-    public EditBox editBox(int vPos, Font font, Component label, int hPos, int hMax) {
+    public WGEditBox editBox(int vPos, Font font, Component label, int hPos, int hMax) {
         int buttonSection = (((LINE_WIDTH) - ((hMax-1) * LINE_HSPACE)) / hMax) - 2; // Editboxes have 1 pixel more to either side
-        return new EditBox(font, centerHorizontal - LINE_CENTER_HORIZONTAL + 1 + (hPos * (buttonSection + LINE_HSPACE + 2)), vPos, buttonSection, LINE_HEIGHT, label);
+        return new WGEditBox(font, centerHorizontal - LINE_CENTER_HORIZONTAL + 1 + (hPos * (buttonSection + LINE_HSPACE + 2)), vPos, buttonSection, LINE_HEIGHT, label);
     }
 
 

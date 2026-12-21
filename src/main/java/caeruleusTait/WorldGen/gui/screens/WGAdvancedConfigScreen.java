@@ -7,15 +7,15 @@ import caeruleusTait.WorldGen.config.WGConfigState;
 import caeruleusTait.WorldGen.gui.GUIFactory;
 import caeruleusTait.WorldGen.gui.MultiSelectScreen;
 import caeruleusTait.WorldGen.gui.widgets.WGCheckbox;
+import caeruleusTait.WorldGen.gui.widgets.WGEditBox;
 import caeruleusTait.WorldGen.gui.widgets.WGLabel;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.level.chunk.ChunkStatus;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -31,7 +31,7 @@ public class WGAdvancedConfigScreen extends Screen {
     // Threading
     private WGCheckbox chEnableThreading;
     private WGLabel lMaxThreads;
-    private EditBox boxMaxThreads;
+    private WGEditBox boxMaxThreads;
 
     // Etc.
     private WGCheckbox chEnableProgress;
@@ -71,7 +71,7 @@ public class WGAdvancedConfigScreen extends Screen {
         // Threading
         chEnableThreading = gf.checkbox(gf.peekFromTop(), textEnableThreads, this::onCheckboxToggle, 0, 2);
         chEnableThreading.setSelected(cfg.enableThreads);
-        lMaxThreads = gf.label(gf.peekFromTop(), font, 0xFFFFFF, WGLabel.TextAlignment.RIGHT, textMaxThreads, 2, 4);
+        lMaxThreads = gf.label(gf.peekFromTop(), font, 0xFFFFFFFF, WGLabel.TextAlignment.RIGHT, textMaxThreads, 2, 4);
         boxMaxThreads = gf.editBox(gf.pushFromTop(), this.font, textMaxThreads, 3, 4);
         boxMaxThreads.setFilter(numericMin2StringFilter);
         boxMaxThreads.setValue(Integer.toString(cfg.maxThreads));
@@ -94,7 +94,7 @@ public class WGAdvancedConfigScreen extends Screen {
 
         // Back
         btnBack = gf.button(gf.pushFromBottom(), CommonComponents.GUI_DONE, this::onClose);
-        lWarning = gf.label(gf.pushFromBottom(), font, 0xFF9900, WGLabel.TextAlignment.CENTER, textWarning);
+        lWarning = gf.label(gf.pushFromBottom(), font, 0xFFFF9900, WGLabel.TextAlignment.CENTER, textWarning);
 
         addRenderableWidget(chEnableThreading);
         addRenderableWidget(lMaxThreads);
@@ -111,7 +111,7 @@ public class WGAdvancedConfigScreen extends Screen {
     }
 
     private static String cs2str(ChunkStatus cs) {
-        return BuiltInRegistries.CHUNK_STATUS.getKey(cs).toString();
+        return cs.toString();
     }
 
     private void onCheckboxToggle(WGCheckbox cb) {
@@ -135,11 +135,11 @@ public class WGAdvancedConfigScreen extends Screen {
         if (cs == null) {
             return "<NO CHANGE>";
         }
-        return BuiltInRegistries.CHUNK_STATUS.getKey(cs).getPath();
+        return cs.getName();
     }
 
     private void onMaxStatusSelector(Button btn) {
-        minecraft.setScreen(
+        minecraft.gui.setScreen(
                 new MultiSelectScreen<>(
                         textMaxCsTitle,
                         textMaxCsSubtitle,
@@ -161,7 +161,7 @@ public class WGAdvancedConfigScreen extends Screen {
         List<ChunkStatus> statusList = buildStatusList();
         statusList.add(0, null);
 
-        minecraft.setScreen(
+        minecraft.gui.setScreen(
                 new MultiSelectScreen<>(
                         textFakeStatusTitle,
                         textFakeStatusSubtitle,
@@ -185,7 +185,7 @@ public class WGAdvancedConfigScreen extends Screen {
         if (chEnableThreading.selected()) {
             boxMaxThreads.setFocused(true);
             boxMaxThreads.setEditable(true);
-            lMaxThreads.setColor(0xFFFFFF);
+            lMaxThreads.setColor(0xFFFFFFFF);
         } else {
             boxMaxThreads.setFocused(false);
             boxMaxThreads.setEditable(false);
@@ -223,13 +223,12 @@ public class WGAdvancedConfigScreen extends Screen {
     @Override
     public void onClose() {
         validateConfig();
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 
     @Override
-    public void render(@NotNull GuiGraphics guiGraphics, int i, int j, float f) {
-        this.renderBackground(guiGraphics);
-        guiGraphics.drawCenteredString(this.font, this.title, this.width / 2, 15, 0xFFFFFF);
-        super.render(guiGraphics, i, j, f);
+    public void extractRenderState(@NotNull GuiGraphicsExtractor guiGraphics, int i, int j, float f) {
+        guiGraphics.centeredText(this.font, this.title, this.width / 2, 15, 0xFFFFFFFF);
+        super.extractRenderState(guiGraphics, i, j, f);
     }
 }

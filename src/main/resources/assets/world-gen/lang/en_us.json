@@ -38,5 +38,7 @@
   "world-gen.loading.title": "Generating Chunks...",
   "world-gen.loading.toggleView": "Visualizer",
   "world-gen.loading.cancel": "Abort",
-  "world-gen.loading.unloading": "Saving chunks..."
+  "world-gen.loading.unloading": "Saving chunks...",
+  "world-gen.error.title": "WorldGen could not load the world",
+  "world-gen.error.upgrade-required": "This world was saved with an older version of Minecraft. Open it in the game once so it can be upgraded, then try WorldGen again."
 }

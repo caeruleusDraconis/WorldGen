@@ -1,15 +1,15 @@
 # Done to increase the memory available to gradle.
-org.gradle.jvmargs=-Xmx1G
+org.gradle.jvmargs=-Xmx2G
 
 # check these on https://fabricmc.net/develop
-minecraft_version=1.20
-yarn_mappings=1.20+build.1
-loader_version=0.14.21
+minecraft_version=26.3
+loader_version=0.20.1
+loom_version=1.17-SNAPSHOT
 
 #Fabric api
-fabric_version=0.83.0+1.20
+fabric_version=0.169.0+26.3
 
 # Mod Properties
-mod_version = 1.0.3
+mod_version = 1.0.4
 maven_group = caeruleusTait
 archives_base_name = WorldGen

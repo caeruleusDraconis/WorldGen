@@ -11,20 +11,28 @@ import caeruleusTait.WorldGen.util.SimpleClosable;
 import caeruleusTait.WorldGen.worker.storage.WGChunkHolder;
 import caeruleusTait.WorldGen.worker.storage.WGChunkIO;
 import caeruleusTait.WorldGen.worker.storage.WGChunkStorage;
-import com.mojang.datafixers.util.Either;
+import caeruleusTait.WorldGen.worker.storage.WGGenerationChunkHolder;
 import it.unimi.dsi.fastutil.longs.*;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.FullChunkStatus;
-import net.minecraft.server.level.ThreadedLevelLightEngine;
-import net.minecraft.server.level.progress.ChunkProgressListener;
+import net.minecraft.server.level.GenerationChunkHolder;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.util.StaticCache2D;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.*;
-import net.minecraft.world.level.chunk.storage.ChunkSerializer;
+import net.minecraft.world.level.chunk.status.ChunkPyramid;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.status.ChunkStep;
+import net.minecraft.world.level.chunk.status.ChunkType;
+import net.minecraft.world.level.chunk.status.WorldGenContext;
+import net.minecraft.world.level.chunk.storage.SerializableChunkData;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.storage.TagValueInput;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,6 +42,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
 public class WGGenerator {
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     final private WGLevel level;
     final private WGMain main;
@@ -43,13 +52,13 @@ public class WGGenerator {
     private boolean isRunning;
 
     final private ChunkMapAccessor chunkMapAccessor;
-    final private ThreadedLevelLightEngine threadedLightEngine;
     final private ThreadedLevelLightEngineAdapter fakeThreadedLightEngine;
+    final private WorldGenContext worldGenContext;
     final public WGChunkStorage chunkStorage;
     final private WGChunkIO chunkIO;
     final public int maxThreads;
     final public int chunksToKeep;
-    final private ChunkProgressListener chunkProgressListener;
+    final private WGChunkProgressListener chunkProgressListener;
 
     final private Object IOLock = new Object();
     final private WGConfigState cfg;
@@ -67,7 +76,6 @@ public class WGGenerator {
         chunkStorage = new WGChunkStorage(chunksToKeep * 2);
 
         try (SimpleClosable c = level.genServerChunkCacheWhitelist()) {
-            threadedLightEngine = level.getChunkSource().getLightEngine();
             chunkMap = level.extractChunkMap();
         }
         chunkMapAccessor = (ChunkMapAccessor) chunkMap;
@@ -78,7 +86,17 @@ public class WGGenerator {
         cleanup.setName("WG-clean");
         cleanup.start();
         alreadyGenerated = LongSets.synchronize(new LongOpenHashSet());
-        fakeThreadedLightEngine = new ThreadedLevelLightEngineAdapter();
+        fakeThreadedLightEngine = new ThreadedLevelLightEngineAdapter(level);
+        final WorldGenContext vanillaContext = chunkMapAccessor.getWorldGenContext();
+        // Same as the vanilla context, but everything runs inline on the calling WorldGen thread
+        worldGenContext = new WorldGenContext(
+                level,
+                vanillaContext.generator(),
+                vanillaContext.structureManager(),
+                fakeThreadedLightEngine,
+                Runnable::run,
+                chunkPos -> {}
+        );
         chunkIO = new WGChunkIO(level);
     }
 
@@ -132,7 +150,7 @@ public class WGGenerator {
     }
 
     public WGChunkHolder loadOrGen(ChunkPos chunkPos, ChunkStatus chunkStatus, boolean lock) {
-        final long posIDX = chunkPos.toLong();
+        final long posIDX = chunkPos.pack();
         final WGInlineLeveLightEngine lightEngine = level.getLightEngine();
 
         WGChunkStorage.MaybeExistingChunk maybeExistingFuture = chunkStorage.getMaxChunkHolder(posIDX, chunkStatus, lock);
@@ -159,14 +177,14 @@ public class WGGenerator {
             ChunkAccess chunkAccess = load(chunkPos);
 
             // Ensure the data is actually loaded in the light engine
-            if (chunkAccess.getStatus().isOrAfter(ChunkStatus.INITIALIZE_LIGHT)) {
+            if (chunkAccess.getPersistedStatus().isOrAfter(ChunkStatus.INITIALIZE_LIGHT)) {
                 lightEngine.prepareLoadedChunk(chunkAccess);
             }
             chunkHolder = chunkStorage.markChunkLoaded(chunkAccess);
             if (lock) {
                 chunkHolder.lock();
             }
-            chunkProgressListener.onStatusChange(chunkPos, chunkAccess.getStatus());
+            chunkProgressListener.onStatusChange(chunkPos, chunkAccess.getPersistedStatus());
         }
 
         // Do we have the desired state?
@@ -185,25 +203,21 @@ public class WGGenerator {
         }
 
         if (cfg.enableWorldBreakingOptions && cfg.fakeStatus != null) {
-            if (chunkAccess.getStatus().isOrAfter(cfg.maxStatus)) {
+            if (chunkAccess.getPersistedStatus().isOrAfter(cfg.maxStatus)) {
                 if (cfg.fakeStatus == ChunkStatus.FULL) {
-                    try {
-                        chunkAccess = wgProtoChunkToLevelChunk(chunkAccess).get().left().get();
-                    } catch (InterruptedException | ExecutionException e) {
-                        throw new RuntimeException(e);
-                    }
+                    chunkAccess = wgProtoChunkToLevelChunk(chunkAccess);
                 } else {
-                    if (chunkAccess instanceof ProtoChunk protoChunk) {
-                        protoChunk.setStatus(cfg.fakeStatus);
+                    if (chunkAccess instanceof ProtoChunk protoChunk && !(protoChunk instanceof ImposterProtoChunk)) {
+                        protoChunk.setPersistedStatus(cfg.fakeStatus);
                     }
                 }
             }
         }
 
         // We have loaded (or generated) a matching chunk!
-        chunkProgressListener.onStatusChange(chunkPos, chunkAccess.getStatus());
+        chunkProgressListener.onStatusChange(chunkPos, chunkAccess.getPersistedStatus());
         chunkHolder = chunkStorage.markChunkLoaded(chunkAccess);
-        if (chunkAccess.getStatus().isOrAfter(ChunkStatus.LIGHT)) {
+        if (chunkAccess.getPersistedStatus().isOrAfter(ChunkStatus.LIGHT)) {
             chunkHolder.storeLightData(lightEngine);
         }
         return chunkHolder;
@@ -267,7 +281,7 @@ public class WGGenerator {
         }
 
         alreadyGenerated.add(posIDX);
-        chunkProgressListener.onStatusChange(new ChunkPos(posIDX), null);
+        chunkProgressListener.onStatusChange(ChunkPos.unpack(posIDX), null);
     }
 
     public ChunkAccess generate(ChunkAccess chunkAccess, ChunkStatus chunkStatus) {
@@ -276,8 +290,10 @@ public class WGGenerator {
             return chunkAccess;
         }
 
+        final ChunkStep step = ChunkPyramid.GENERATION_PYRAMID.getStepTo(chunkStatus);
+
         // Now ensure that all the previous steps ran on the required chunk range (recursion!!!)
-        List<WGChunkHolder> chunkSquare = getChunkSquare(chunkAccess.getPos(), chunkStatus);
+        final List<WGChunkHolder> chunkSquare = getChunkSquare(chunkAccess.getPos(), step);
 
         SimpleClosable accessorHandle = null;
         try {
@@ -285,11 +301,12 @@ public class WGGenerator {
                 // Custom logic because we don't want to use the ThreadedLevelLightEngine
                 final WGInlineLeveLightEngine lightEngine = level.getLightEngine();
 
+                chunkAccess.initializeLightSources();
                 chunkAccess.setLightCorrect(false);
-                ((ProtoChunk)chunkAccess).setLightEngine(lightEngine);
+                ((ProtoChunk) chunkAccess).setLightEngine(lightEngine);
 
-                if (!chunkAccess.getStatus().isOrAfter(ChunkStatus.INITIALIZE_LIGHT)) {
-                    ((ProtoChunk) chunkAccess).setStatus(ChunkStatus.INITIALIZE_LIGHT);
+                if (!chunkAccess.getPersistedStatus().isOrAfter(ChunkStatus.INITIALIZE_LIGHT)) {
+                    ((ProtoChunk) chunkAccess).setPersistedStatus(ChunkStatus.INITIALIZE_LIGHT);
                 }
 
                 chunkAccess = lightEngine.initializeLight(chunkAccess);
@@ -298,25 +315,32 @@ public class WGGenerator {
                 // Custom logic because we don't want to use the ThreadedLevelLightEngine
                 final WGInlineLeveLightEngine lightEngine = level.getLightEngine();
 
-                ((ProtoChunk)chunkAccess).setLightEngine(lightEngine);
+                ((ProtoChunk) chunkAccess).setLightEngine(lightEngine);
 
-                if (!chunkAccess.getStatus().isOrAfter(ChunkStatus.LIGHT)) {
-                    ((ProtoChunk) chunkAccess).setStatus(ChunkStatus.LIGHT);
+                if (!chunkAccess.getPersistedStatus().isOrAfter(ChunkStatus.LIGHT)) {
+                    ((ProtoChunk) chunkAccess).setPersistedStatus(ChunkStatus.LIGHT);
                 }
 
                 chunkAccess = lightEngine.lightChunk(chunkAccess);
 
+            } else if (chunkStatus.equals(ChunkStatus.FULL)) {
+                // Custom logic because the vanilla step requires a "real" chunk holder and the main thread
+                chunkAccess = wgProtoChunkToLevelChunk(chunkAccess);
+
             } else {
                 accessorHandle = level.genServerChunkCacheWhitelist();
-                chunkAccess = chunkStatus.generate(
-                        Runnable::run,
-                        level,
-                        chunkMapAccessor.getGenerator(),
-                        chunkMapAccessor.getStructureTemplateManager(),
-                        fakeThreadedLightEngine,
-                        this::wgProtoChunkToLevelChunk,
-                        chunkSquare.stream().map(WGChunkHolder::chunkAccess).toList()
-                ).get().left().get();
+                final Long2ObjectMap<ChunkAccess> byPos = new Long2ObjectOpenHashMap<>(chunkSquare.size());
+                for (WGChunkHolder holder : chunkSquare) {
+                    byPos.put(holder.getPos().pack(), holder.chunkAccess());
+                }
+                final ChunkPos center = chunkAccess.getPos();
+                final StaticCache2D<GenerationChunkHolder> cache = StaticCache2D.create(
+                        center.x(),
+                        center.z(),
+                        step.directDependencies().getRadius(),
+                        (x, z) -> new WGGenerationChunkHolder(new ChunkPos(x, z), byPos.get(ChunkPos.pack(x, z)))
+                );
+                chunkAccess = step.apply(worldGenContext, cache, chunkAccess).get();
             }
 
         } catch (InterruptedException | ExecutionException e) {
@@ -332,18 +356,20 @@ public class WGGenerator {
         return chunkAccess;
     }
 
-    private List<WGChunkHolder> getChunkSquare(ChunkPos chunkPos, ChunkStatus status) {
+    private List<WGChunkHolder> getChunkSquare(ChunkPos chunkPos, ChunkStep step) {
         final List<WGChunkHolder> res = new ArrayList<>();
-        final int radius = status.getRange();
-        final int origX = chunkPos.x;
-        final int origZ = chunkPos.z;
+        final int radius = step.directDependencies().getRadius();
+        final int origX = chunkPos.x();
+        final int origZ = chunkPos.z();
 
         for (int z = -radius; z <= radius; ++z) {
             for (int x = -radius; x <= radius; ++x) {
                 final int distance = Math.max(Math.abs(x), Math.abs(z));
                 final ChunkPos currPos = new ChunkPos(origX + x, origZ + z);
-                ChunkStatus newStatus = distance == 0 ? status.getParent() : ChunkStatus.getStatusAroundFullChunk(
-                        ChunkStatus.getDistance(status) + distance);
+                // Index 0 is the parent status of the step (the center chunk), the others are the
+                // directly required statuses of the neighbours. Their own requirements are resolved
+                // recursively by loadOrGen.
+                final ChunkStatus newStatus = step.directDependencies().get(distance);
                 WGChunkHolder ch = loadOrGen(currPos, newStatus, true);
                 res.add(ch);
                 if (!ch.getStatus().isOrAfter(newStatus)) {
@@ -361,12 +387,12 @@ public class WGGenerator {
         return res;
     }
 
-    private CompletableFuture<Either<ChunkAccess, ChunkHolder.ChunkLoadingFailure>> wgProtoChunkToLevelChunk(ChunkAccess chunkAccess) {
+    private ChunkAccess wgProtoChunkToLevelChunk(ChunkAccess chunkAccess) {
         final ProtoChunk protoChunk = (ProtoChunk) chunkAccess;
         final LevelChunk levelChunk;
         boolean shouldSafeEntities = false;
-        if (protoChunk instanceof ImposterProtoChunk) {
-            levelChunk = ((ImposterProtoChunk) protoChunk).getWrapped();
+        if (protoChunk instanceof ImposterProtoChunk imposter) {
+            levelChunk = imposter.getWrapped();
         } else {
             // Besides creating the final chunk, this also has logic for
             // preparing to store the entities.
@@ -374,7 +400,13 @@ public class WGGenerator {
             shouldSafeEntities = !wgEntities.isEmpty();
             levelChunk = new LevelChunk(level, protoChunk, x -> {
                 if (!wgEntities.isEmpty()) {
-                    level.addWorldGenChunkEntities(EntityType.loadEntitiesRecursive(wgEntities, level));
+                    try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(chunkAccess.problemPath(), LOGGER)) {
+                        level.addWorldGenChunkEntities(EntityType.loadEntitiesRecursive(
+                                TagValueInput.create(reporter, level.registryAccess(), wgEntities),
+                                level,
+                                EntitySpawnReason.LOAD
+                        ));
+                    }
                 }
             });
         }
@@ -391,11 +423,11 @@ public class WGGenerator {
         // generation stage us run!
         if (shouldSafeEntities) {
             synchronized (IOLock) {
-                level.safeEntitiesInChunk(chunkAccess.getPos().toLong());
+                level.safeEntitiesInChunk(chunkAccess.getPos().pack());
             }
         }
 
-        return CompletableFuture.completedFuture(Either.left(levelChunk));
+        return levelChunk;
     }
 
     public void close() {
@@ -420,10 +452,10 @@ public class WGGenerator {
         if (!chunkAccess.isUnsaved()) {
             return;
         }
-        chunkAccess.setUnsaved(false);
+        chunkAccess.tryMarkSaved();
         final ChunkPos chunkPos = chunkAccess.getPos();
-        final ChunkStatus chunkStatus = chunkAccess.getStatus();
-        if (chunkStatus.getChunkType() != ChunkStatus.ChunkType.LEVELCHUNK) {
+        final ChunkStatus chunkStatus = chunkAccess.getPersistedStatus();
+        if (chunkStatus.getChunkType() != ChunkType.LEVELCHUNK) {
             if (chunkStatus == ChunkStatus.EMPTY && chunkAccess.getAllStarts().values().stream().noneMatch(
                     StructureStart::isValid)) {
                 return;
@@ -432,42 +464,39 @@ public class WGGenerator {
         // For light engine "multithreading" store the current chunk pos
         // for the ChunkSerializerMixin. NOTE: There is no synchronization
         // required on the light engine because the methods called from
-        // ChunkSerializer.write only access already synchronized fields.
+        // SerializableChunkData.copyOf only access already synchronized fields.
         // TODO update: Ensure this also is the case in future versions!
         WorldGen.writeLightEngine.set(level.getLightEngineFor(chunkHolder));
 
         final CompoundTag compoundTag;
         try (SimpleClosable c = level.genServerChunkCacheWhitelist()) {
-            compoundTag = ChunkSerializer.write(level, chunkAccess);
+            compoundTag = SerializableChunkData.copyOf(level, chunkAccess).write();
         }
         chunkIO.write(chunkPos, compoundTag);
     }
 
     private ChunkAccess load(ChunkPos chunkPos) {
-        if (cfg.enableWorldBreakingOptions && cfg.overrideExistingChunks && !alreadyGenerated.contains(chunkPos.toLong())) {
-            return new ProtoChunk(
-                    chunkPos,
-                    UpgradeData.EMPTY,
-                    level,
-                    level.registryAccess().registryOrThrow(Registries.BIOME),
-                    null
-            );
+        if (cfg.enableWorldBreakingOptions && cfg.overrideExistingChunks && !alreadyGenerated.contains(chunkPos.pack())) {
+            return emptyChunk(chunkPos);
         }
 
         final CompoundTag compoundTag = chunkIO.read(chunkPos);
         if (compoundTag == null) {
-            return new ProtoChunk(
-                    chunkPos,
-                    UpgradeData.EMPTY,
-                    level,
-                    level.registryAccess().registryOrThrow(Registries.BIOME),
-                    null
-            );
+            return emptyChunk(chunkPos);
         }
 
         try (SimpleClosable c = level.genServerChunkCacheWhitelist()) {
-            return ChunkSerializer.read(level, level.getPoiManager(), chunkPos, compoundTag);
+            final SerializableChunkData chunkData = SerializableChunkData.parse(level, level.palettedContainerFactory(), compoundTag);
+            if (chunkData == null) {
+                WorldGen.LOGGER.error("Chunk file at {} is missing level data, regenerating it", chunkPos);
+                return emptyChunk(chunkPos);
+            }
+            return chunkData.read(level, level.getPoiManager(), chunkIO.storageInfo(), chunkPos);
         }
+    }
+
+    private ProtoChunk emptyChunk(ChunkPos chunkPos) {
+        return new ProtoChunk(chunkPos, UpgradeData.EMPTY, level, level.palettedContainerFactory(), null);
     }
 
 }

@@ -10,7 +10,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.ChunkStatus;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.LightChunk;
 import net.minecraft.world.level.chunk.LightChunkGetter;
 import net.minecraft.world.level.material.FluidState;
@@ -65,8 +65,8 @@ public class WGLightChunkGetter implements LightChunkGetter {
         }
 
         @Override
-        public int getMinBuildHeight() {
-            return level.getMinBuildHeight();
+        public int getMinY() {
+            return level.getMinY();
         }
     }
 }

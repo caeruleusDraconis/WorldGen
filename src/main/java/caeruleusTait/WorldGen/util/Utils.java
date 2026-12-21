@@ -9,11 +9,11 @@ import net.minecraft.world.level.dimension.LevelStem;
 public final class Utils {
 
     public static ResourceKey<Level> levelStemToLevel(ResourceKey<LevelStem> level) {
-        return ResourceKey.create(Registries.DIMENSION, level.location());
+        return ResourceKey.create(Registries.DIMENSION, level.identifier());
     }
 
     public static ResourceKey<LevelStem> levelToLevelStem(ResourceKey<Level> level) {
-        return ResourceKey.create(Registries.LEVEL_STEM, level.location());
+        return ResourceKey.create(Registries.LEVEL_STEM, level.identifier());
     }
 
 }

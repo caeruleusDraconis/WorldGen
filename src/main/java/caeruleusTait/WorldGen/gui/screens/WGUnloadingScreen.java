@@ -5,7 +5,7 @@ package caeruleusTait.WorldGen.gui.screens;
 
 import caeruleusTait.WorldGen.worker.WGGenerator;
 import caeruleusTait.WorldGen.worker.WGMain;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
@@ -29,20 +29,18 @@ public class WGUnloadingScreen extends Screen {
     }
 
     @Override
-    public void render(@NotNull GuiGraphics guiGraphics, int i, int j, float f) {
+    public void extractRenderState(@NotNull GuiGraphicsExtractor guiGraphics, int i, int j, float f) {
         if(this.isComplete)
         {
-            this.minecraft.setScreen(nextScreen);
+            this.minecraft.gui.setScreen(nextScreen);
             return;
         }
 
         int curr = generator.unloadedChunks();
         int diff = Math.max(0, initial-curr);
         float proc = ((float) diff / (float) initial) * 100.f;
-
-        this.renderDirtBackground(guiGraphics);
-        guiGraphics.drawCenteredString(font, title, width / 2, 15, 0xFFFFFF);
-        guiGraphics.drawCenteredString(font, String.format("%.1f %%   [%d/%d]", proc, diff, initial), width / 2, 70, 0xFFFFFF);
-        super.render(guiGraphics, i, j, f);
+        guiGraphics.centeredText(font, title, width / 2, 15, 0xFFFFFFFF);
+        guiGraphics.centeredText(font, String.format("%.1f %%   [%d/%d]", proc, diff, initial), width / 2, 70, 0xFFFFFFFF);
+        super.extractRenderState(guiGraphics, i, j, f);
     }
 }
